@@ -159,6 +159,7 @@ namespace PinchDrop.EditorTools
                 try { TryEnableRokidProfilesFor(group); }
                 catch (System.Exception ex)
                 {
+                    if (group == BuildTargetGroup.Android) throw;
                     Debug.LogWarning($"[ConfigureXR] Rokid Profile 自动启用失败（{group}，不阻塞构建，走 docs/09 手动步骤）: {ex.Message}");
                 }
             }
@@ -169,6 +170,8 @@ namespace PinchDrop.EditorTools
             var settings = OpenXRSettings.GetSettingsForBuildTargetGroup(group);
             if (settings == null)
             {
+                if (group == BuildTargetGroup.Android)
+                    throw new System.InvalidOperationException("Android OpenXR settings are missing");
                 Debug.LogWarning($"[ConfigureXR] {group} OpenXRSettings 为 null——跳过该组的 Rokid Profile 启用");
                 return;
             }
@@ -183,7 +186,8 @@ namespace PinchDrop.EditorTools
             {
                 if (f == null) continue;
                 var tn = f.GetType().Name;
-                if (tn == "RokidHandTrackingProfile" || tn == "RokidControllerProfile")
+                if (tn == "RokidHandTrackingProfile" || tn == "RokidControllerProfile" ||
+                    (group == BuildTargetGroup.Android && tn == "RokidFeature"))
                 {
                     if (!f.enabled)
                     {
@@ -196,6 +200,8 @@ namespace PinchDrop.EditorTools
             EditorUtility.SetDirty(settings);
             AssetDatabase.SaveAssets();
             Debug.Log($"[ConfigureXR] Rokid OpenXR profiles found={enabledCount} ({group})");
+            if (group == BuildTargetGroup.Android && enabledCount != 3)
+                throw new System.InvalidOperationException("Android requires Rokid support plus the hand and controller profiles");
             if (enabledCount == 0)
                 Debug.LogWarning($"[ConfigureXR] 未在 {group} 设置中找到 Rokid Profile 实例——真机手势若无反应，请在编辑器 Project Settings > XR Plug-in Management > OpenXR > {group} 勾选 Rokid Hand Tracking Profile（见 docs/09）");
         }

@@ -20,6 +20,69 @@ namespace PinchDrop.Tests
 
         static PinchInputModel.GestureHint NoHint => PinchInputModel.GestureHint.None;
 
+        [Test]
+        public void DiscreteIgnoresThresholdAndDeduplicatesEdges()
+        {
+            var m = NewModel();
+            var discrete = PinchInputModel.EdgeMode.Discrete;
+            for (int i = 0; i < 5; i++)
+                m.Update(0.08f, true, Vector3.one, 0.02f, PinchInputModel.GestureHint.Pinch, discrete);
+            Assert.That(m.EnterCount, Is.EqualTo(1));
+            Assert.That(m.ExitCount, Is.Zero);
+            for (int i = 0; i < 5; i++)
+                m.Update(0.02f, true, Vector3.one, 0.02f, PinchInputModel.GestureHint.OpenPinch, discrete);
+            Assert.That(m.ExitCount, Is.EqualTo(1));
+            Assert.That(m.Pinched, Is.False);
+        }
+
+        [Test]
+        public void DiscreteLossAndRecoveryRequireNewOpenThenPinch()
+        {
+            var m = NewModel();
+            var discrete = PinchInputModel.EdgeMode.Discrete;
+            m.Update(-1f, true, Vector3.one, 0.02f, PinchInputModel.GestureHint.Pinch, discrete);
+            m.Update(-1f, false, Vector3.zero, m.lostTimeout + 0.01f, NoHint, discrete);
+            Assert.That(m.ReleaseWasInterrupted, Is.True);
+            m.Update(-1f, true, Vector3.one, 0.02f, PinchInputModel.GestureHint.Pinch, discrete);
+            Assert.That(m.EnterCount, Is.EqualTo(1));
+            m.Update(-1f, true, Vector3.one, 0.02f, PinchInputModel.GestureHint.OpenPinch, discrete);
+            m.Update(-1f, true, Vector3.one, 0.02f, PinchInputModel.GestureHint.Pinch, discrete);
+            Assert.That(m.EnterCount, Is.EqualTo(2));
+            Assert.That(m.ReleaseWasInterrupted, Is.False);
+        }
+
+        [Test]
+        public void DiscreteUntrackedAndZeroDistanceDoNotCreatePinch()
+        {
+            var m = NewModel();
+            var discrete = PinchInputModel.EdgeMode.Discrete;
+            m.Update(0f, false, Vector3.one, 0.02f, PinchInputModel.GestureHint.Pinch, discrete);
+            m.Update(0f, true, Vector3.one, 0.02f, NoHint, discrete);
+            Assert.That(m.EnterCount, Is.Zero);
+            Assert.That(m.DistanceRaw, Is.EqualTo(-1f));
+        }
+
+        [TestCase(false, true, true, false)]
+        [TestCase(true, false, true, false)]
+        [TestCase(true, true, false, false)]
+        [TestCase(true, true, true, true)]
+        public void NativeStartRequiresXrPermissionAndSupportedModel(bool xr, bool permission, bool supported, bool expected)
+        {
+            var type = typeof(PinchInputState).Assembly.GetType("PinchDrop.NativeHandReadiness", true);
+            var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+            Assert.That(type.GetMethod("CanStart", flags).Invoke(null, new object[] { xr, permission, supported }), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void NativePoseRejectsMissingOrNonFiniteCoordinates()
+        {
+            var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+            var method = typeof(PinchInputState).GetMethod("ValidNativePose", flags);
+            Assert.That(method.Invoke(null, new object[] { new Pose() }), Is.False);
+            Assert.That(method.Invoke(null, new object[] { new Pose(new Vector3(float.NaN, 1f, 1f), Quaternion.identity) }), Is.False);
+            Assert.That(method.Invoke(null, new object[] { new Pose(Vector3.one, Quaternion.identity) }), Is.True);
+        }
+
         // ------------------------------------------------ hysteresis
 
         [Test]

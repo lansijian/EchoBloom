@@ -1,0 +1,10 @@
+<linker>
+  <assembly fullname="Rokid.Unity.XR">
+    <type fullname="Rokid.UXR.Interaction.InputModuleManager">
+      <field name="defaultInitModule" />
+    </type>
+    <type fullname="Rokid.UXR.Interaction.GesEventInput">
+      <field name="initialize" />
+    </type>
+  </assembly>
+</linker>

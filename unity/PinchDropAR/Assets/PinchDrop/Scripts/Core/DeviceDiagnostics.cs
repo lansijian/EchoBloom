@@ -13,6 +13,7 @@ namespace PinchDrop
     sealed class DeviceDiagnostics : MonoBehaviour
     {
         static string mode;
+        internal static string CurrentMode => string.IsNullOrEmpty(mode) ? "game" : mode;
         Camera cameraUnderTest;
         Material markerTemplate;
         readonly HashSet<Camera.MonoOrStereoscopicEye> seenEyes = new HashSet<Camera.MonoOrStereoscopicEye>();
@@ -47,10 +48,16 @@ namespace PinchDrop
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        static void Attach()
+        internal static void Attach()
         {
             if (string.IsNullOrEmpty(mode) || mode == "game") return;
             new GameObject("EchoBloom diagnostics").AddComponent<DeviceDiagnostics>();
+        }
+
+        internal static void SelectOfflineMode(string next)
+        {
+            mode = next;
+            GaussianSplatRenderer.LogResourceLifecycle = !string.IsNullOrEmpty(mode);
         }
 
         IEnumerator Start()
@@ -70,7 +77,13 @@ namespace PinchDrop
             }
             if (mode == "input")
             {
-                yield return Calibrate();
+                if (Application.platform != RuntimePlatform.Android) yield return Calibrate();
+                yield break;
+            }
+            if (mode == "controller")
+            {
+                if (PinchInputState.Instance) PinchInputState.Instance.ControllerDiagnosticActive = true;
+                Debug.Log("[EchoBloom] INPUT SOURCE: CONTROLLER DIAGNOSTIC");
                 yield break;
             }
             switch (mode)
@@ -196,11 +209,17 @@ namespace PinchDrop
 
         IEnumerator CheckCompute()
         {
+            var marker = MakeTarget(PrimitiveType.Quad, new Vector3(0f, -0.16f, 1.4f), 0.18f, Color.yellow);
+            void SetResult(bool passed)
+            {
+                if (marker) marker.GetComponent<Renderer>().sharedMaterial.color = passed ? Color.green : Color.red;
+            }
             var shader = Resources.Load<ComputeShader>("EchoBloomComputeProbe");
             if (!SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback || !shader ||
                 !shader.IsSupported(0))
             {
                 Debug.LogWarning("[EchoBloom C] compute kernel or async GPU readback unavailable");
+                SetResult(false);
                 yield break;
             }
             using var buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 16, 4);
@@ -211,11 +230,13 @@ namespace PinchDrop
             if (request.hasError)
             {
                 Debug.LogError("[EchoBloom C] GPU readback failed");
+                SetResult(false);
                 yield break;
             }
             var values = request.GetData<uint>();
             bool correct = values.Length == 16;
             for (uint i = 0; i < values.Length; i++) correct &= values[(int)i] == 7u + 3u * i;
+            SetResult(correct);
             Debug.Log($"[EchoBloom C] GPU readback expected 7+3i correct={correct} values={values.Length}");
         }
 

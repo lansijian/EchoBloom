@@ -223,6 +223,17 @@ namespace PinchDrop
         // 现在每 300 次事件打一行汇总，真正的状态转换仍由 SetPhase 全量打印。
         private int _pressLogTick;
         private int _releaseLogTick;
+        public string LastModelDecision { get; private set; } = "NO_INPUT_EDGE";
+
+        void ReportModelEdge(string edge, string result, PinchPhase target)
+        {
+            LastModelDecision = result;
+            var hand = m_Input?.FsmHand;
+            if (hand == null || (hand.Source != PinchSource.RokidSDK && hand.Source != PinchSource.ControllerDiagnostic)) return;
+            Debug.Log($"[PinchFSM] {edge} {result} source={hand.Source} hand=Right tracking={hand.TrackingValid} " +
+                      $"gesture={m_Input.CurrentRightHint} distance={hand.DistanceRaw:F4} pinched={hand.Pinched} " +
+                      $"ready={m_SceneConfigurationReady} paused={m_Paused} phase={Phase} target={target}");
+        }
 
         // M7: model-driven FSM transitions. Identical semantics to the SDK handlers below, but
         // sourced from PinchInputModel - so live device data, the editor mock and a scripted
@@ -232,36 +243,41 @@ namespace PinchDrop
             // M7 (§11): paused blocks transitions - a replayed pinch arriving during pause
             // otherwise enters GatherBack UNDER pause, where Update's early-return freezes
             // _phaseT and the pause gate can never resume: permanent deadlock (v14/v15).
-            if (m_Input == null || m_Paused) return;
+            if (m_Input == null || m_Paused) { ReportModelEdge("Enter", "REJECTED_PAUSED_OR_NO_BRIDGE", Phase); return; }
             // defensive: only accept enter when the FSM hand is ACTUALLY pinched - guards
             // against stray/direct event invocations driving the FSM from a non-FSM hand
             // (left/right isolation is test-proven: LeftRightHandTests)
-            if (!m_Input.FsmHand.Pinched) return;
+            if (!m_Input.FsmHand.Pinched) { ReportModelEdge("Enter", "REJECTED_NOT_PINCHED", Phase); return; }
             var pos = m_Input.FsmHand.Position;
             if (Phase == PinchPhase.ShowPhoto && m_SceneConfigurationReady)
             {
                 _anchor = (pos == Vector3.zero ? _anchor : pos) + Vector3.up * anchorLift;
                 _anchorValid = true;
+                ReportModelEdge("Enter", "FSM_TRANSITION_ACCEPTED", PinchPhase.Gather);
                 SetPhase(PinchPhase.Gather);
             }
             else if (Phase == PinchPhase.Shown)
             {
                 _anchor = pos + Vector3.up * anchorLift;
                 _anchorValid = true;
+                ReportModelEdge("Enter", "FSM_TRANSITION_ACCEPTED", PinchPhase.GatherBack);
                 SetPhase(PinchPhase.GatherBack);
             }
+            else ReportModelEdge("Enter", m_SceneConfigurationReady ? "REJECTED_PHASE" : "REJECTED_SCENE_NOT_READY", Phase);
         }
 
         private void OnModelPinchExit(Vector3 releaseVelocity)
         {
-            if (m_Input == null || m_Paused) return;
-            if (Phase != PinchPhase.Gather) return;
+            if (m_Input == null || m_Paused) { ReportModelEdge("Exit", "REJECTED_PAUSED_OR_NO_BRIDGE", Phase); return; }
+            if (Phase != PinchPhase.Gather) { ReportModelEdge("Exit", "REJECTED_PHASE", Phase); return; }
             if (m_Input.FsmHand.ReleaseWasInterrupted || !m_Input.FsmHand.TrackingValid)
             {
+                ReportModelEdge("Exit", "TRACKING_LOSS_CANCELLED", PinchPhase.ShowPhoto);
                 SetPhase(PinchPhase.ShowPhoto);
                 return;
             }
             m_ReleaseVelocity = releaseVelocity; // release speed drives the reveal momentum
+            ReportModelEdge("Exit", "FSM_TRANSITION_ACCEPTED", PinchPhase.Reveal);
             SetPhase(PinchPhase.Reveal);
         }
 

@@ -30,6 +30,7 @@ namespace PinchDrop
     public class PinchInputModel
     {
         public enum GestureHint { None = 0, Pinch = 1, OpenPinch = 2, Grip = 3, Palm = 4 }
+        public enum EdgeMode { Continuous, Discrete }
 
         // thresholds (metres) - initial, device calibration pending
         public float enterDistance = 0.05f;
@@ -62,21 +63,26 @@ namespace PinchDrop
 
         // Latched across tracking recovery until a newly initiated pinch.
         public bool ReleaseWasInterrupted { get; private set; }
+        public int EnterCount { get; private set; }
+        public int ExitCount { get; private set; }
 
         float _lostTimer;
         bool _hadPosition;
+        bool _requireNewOpen;
 
         /// <summary>
         /// Advance the model by one sample. gestureHint lets a feeder whose distance stream is
         /// dead (the editor key-mock keeps GetPinchDistance at 0) still drive enter/exit through
         /// the SDK's discrete gesture classification; a real distance stream needs no hint.
         /// </summary>
-        public void Update(float distance, bool tracked, Vector3 position, float dt, GestureHint hint = GestureHint.None)
+        public void Update(float distance, bool tracked, Vector3 position, float dt, GestureHint hint = GestureHint.None,
+            EdgeMode edges = EdgeMode.Continuous)
         {
             if (dt <= 0f) return;
 
             if (!tracked)
             {
+                if (edges == EdgeMode.Discrete && TrackingValid) _requireNewOpen = true;
                 TrackingValid = false;
                 _hadPosition = false;
                 if (Pinched) ReleaseWasInterrupted = true;
@@ -87,6 +93,7 @@ namespace PinchDrop
                 if (Pinched && _lostTimer >= lostTimeout)
                 {
                     Pinched = false;
+                    ExitCount++;
                     Exit?.Invoke(Vector3.zero); // safe release: no momentum from a lost hand
                 }
                 return;
@@ -99,6 +106,7 @@ namespace PinchDrop
 
             bool distanceUsable = IsUsableDistance(distance);
             if (distanceUsable) DistanceRaw = distance;
+            else if (edges == EdgeMode.Discrete) DistanceRaw = -1f;
 
             // velocity from position deltas (EMA-smoothed); needs two valid positions
             if (_hadPosition)
@@ -133,22 +141,27 @@ namespace PinchDrop
             // (a real device distance always can).
             if (!Pinched)
             {
-                bool enterByDistance = distanceUsable && distance <= enterDistance;
-                bool enterByHint = !distanceUsable && hint == GestureHint.Pinch;
+                if (_requireNewOpen && hint == GestureHint.OpenPinch) _requireNewOpen = false;
+                bool enterByDistance = edges == EdgeMode.Continuous && distanceUsable && distance <= enterDistance;
+                bool enterByHint = (edges == EdgeMode.Discrete || !distanceUsable) &&
+                                   !_requireNewOpen && hint == GestureHint.Pinch;
                 if (enterByDistance || enterByHint)
                 {
                     ReleaseWasInterrupted = false;
                     Pinched = true;
+                    EnterCount++;
                     Enter?.Invoke();
                 }
             }
             else
             {
-                bool exitByDistance = distanceUsable && distance >= exitDistance;
-                bool exitByHint = !distanceUsable && hint == GestureHint.OpenPinch;
+                bool exitByDistance = edges == EdgeMode.Continuous && distanceUsable && distance >= exitDistance;
+                bool exitByHint = (edges == EdgeMode.Discrete || !distanceUsable) && hint == GestureHint.OpenPinch;
                 if (exitByDistance || exitByHint)
                 {
+                    _requireNewOpen = false;
                     Pinched = false;
+                    ExitCount++;
                     Exit?.Invoke(Velocity);
                 }
             }
@@ -184,5 +197,6 @@ namespace PinchDrop
         /// <summary>Deterministic scripted replay (Windows runs).</summary>
         ScriptedReplay,
         DesktopMouse,
+        ControllerDiagnostic,
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using Rokid.UXR.Interaction;
+using Rokid.UXR.Native;
 
 namespace PinchDrop
 {
@@ -25,6 +26,16 @@ namespace PinchDrop
         public GestureReplayPlayer replayPlayer;
 
         bool _rightTracked, _leftTracked;
+        bool _paused;
+        long _lastNativeFrame;
+        float _nativeFrameAt = float.NegativeInfinity;
+        float _nextNativeError;
+        float _nextNativeSummary;
+        public bool calibratedContinuousNativeEdges;
+        public bool NativeFrameFresh { get; private set; }
+        public string NativeLeft { get; private set; } = "NO_DATA";
+        public string NativeRight { get; private set; } = "NO_DATA";
+        public bool ControllerDiagnosticActive { get; set; }
 
         // M7 recording (§6): captures the right-hand feed as a gesture script JSON.
         bool _recording;
@@ -59,6 +70,18 @@ namespace PinchDrop
         {
             GesEventInput.OnTrackedSuccess -= OnTrackedSuccess;
             GesEventInput.OnTrackedFailed -= OnTrackedFailed;
+        }
+
+        void OnApplicationPause(bool paused)
+        {
+            _paused = paused;
+            NativeFrameFresh = false;
+            _nativeFrameAt = float.NegativeInfinity;
+            if (paused && Application.platform == RuntimePlatform.Android && !replayActive)
+            {
+                FeedNative(Right, HandType.RightHand, null, 0.016f);
+                FeedNative(Left, HandType.LeftHand, null, 0.016f);
+            }
         }
 
         void OnTrackedSuccess(HandType h)
@@ -120,17 +143,132 @@ namespace PinchDrop
                 return;
             }
 
+            if (Application.platform == RuntimePlatform.Android)
+            {
+                if (ControllerDiagnosticActive && !_paused)
+                {
+                    var cam = Camera.main;
+                    if (!cam) return;
+                    Right.Source = PinchSource.ControllerDiagnostic;
+                    var hint = Input.GetKey(KeyCode.JoystickButton0)
+                        ? PinchInputModel.GestureHint.Pinch : PinchInputModel.GestureHint.OpenPinch;
+                    CurrentRightHint = hint;
+                    Right.Update(-1f, true, cam.transform.position + cam.transform.forward * 0.8f, dt, hint,
+                        PinchInputModel.EdgeMode.Discrete);
+                    return;
+                }
+                var manager = InputModuleManager.Instance;
+                bool ready = !_paused && NativeHandReadiness.CameraGranted && NativeHandReadiness.XrRunning &&
+                    manager.GetInitialize() && manager.GetGesActive();
+                GesEventInput native = null;
+                try
+                {
+                    if (ready)
+                    {
+                        long stamp = NativeInterface.NativeAPI.GetCurrentFrameTimeStamp();
+                        if (stamp > 0 && stamp != _lastNativeFrame)
+                        {
+                            _lastNativeFrame = stamp;
+                            _nativeFrameAt = now;
+                        }
+                        if (stamp > 0 && now - _nativeFrameAt <= 0.4f)
+                            native = GesEventInput.Instance;
+                    }
+                }
+                catch (Exception ex) { ReportNativeFailure("frame timestamp", ex); }
+                NativeFrameFresh = native != null;
+                FeedNative(Right, HandType.RightHand, native, dt);
+                FeedNative(Left, HandType.LeftHand, native, dt);
+                if (DeviceDiagnostics.CurrentMode == "input" && now >= _nextNativeSummary)
+                {
+                    _nextNativeSummary = now + 5f;
+                    Debug.Log($"[PinchFSM] hand snapshot fresh={NativeFrameFresh} " +
+                              $"L={NativeLeft}/{CurrentLeftHint}/{Left.DistanceRaw:F4}m/{Left.EnterCount},{Left.ExitCount} " +
+                              $"R={NativeRight}/{CurrentRightHint}/{Right.DistanceRaw:F4}m/{Right.EnterCount},{Right.ExitCount}");
+                }
+                return;
+            }
+
             var ges = GesEventInput.Instance;
             // SDK's initialize flag is private; pre-init data is already safe to feed: distance
             // 0 is "unusable" to the model and the tracking flags below start false.
             bool sdkUp = ges != null;
-            if (Application.platform == RuntimePlatform.Android)
-                sdkUp &= InputModuleManager.Instance.GetInitialize();
             // SDK up but never reported a tracking event yet: treat as untracked rather than
             // feeding positions from an unknown pose source.
             Feed(Right, HandType.RightHand, _rightTracked, sdkUp, ges, dt);
             Feed(Left, HandType.LeftHand, _leftTracked, sdkUp, ges, dt);
         }
+
+        internal static bool ValidNativePose(Pose pose)
+        {
+            static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+            var p = pose.position;
+            var q = pose.rotation;
+            return Finite(p.x) && Finite(p.y) && Finite(p.z) && p != Vector3.zero &&
+                Finite(q.x) && Finite(q.y) && Finite(q.z) && Finite(q.w) &&
+                q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w > 0.01f;
+        }
+
+        void FeedNative(PinchInputModel model, HandType hand, GesEventInput sdk, float dt)
+        {
+            bool valid = false;
+            float distance = -1f;
+            var hint = PinchInputModel.GestureHint.None;
+            var position = Vector3.zero;
+            string result = sdk == null ? "NO_FRESH_DATA" : "UNTRACKED";
+            try
+            {
+                if (sdk != null && sdk.GetGesture(hand)?.trackingSuccess == true)
+                {
+                    var pose = sdk.GetHandPose(hand);
+                    valid = ValidNativePose(pose);
+                    result = valid ? "TRACKED" : "POSE_REJECTED";
+                    if (valid)
+                    {
+                        position = pose.position;
+                        distance = sdk.GetPinchDistance(hand);
+                        if (float.IsNaN(distance) || float.IsInfinity(distance) || distance <= 0f) distance = -1f;
+                        hint = ConvertHint(sdk.GetGestureType(hand));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                valid = false;
+                result = "SDK_EXCEPTION";
+                ReportNativeFailure(hand.ToString(), ex);
+            }
+            model.Source = PinchSource.RokidSDK;
+            bool right = hand == HandType.RightHand;
+            var oldHint = right ? CurrentRightHint : CurrentLeftHint;
+            string oldResult = right ? NativeRight : NativeLeft;
+            if (right) { CurrentRightHint = hint; NativeRight = result; }
+            else { CurrentLeftHint = hint; NativeLeft = result; }
+            if (oldResult != result || oldHint != hint)
+                Debug.Log($"[PinchFSM] bridge hand={hand} data={result} sdkGesture={hint} distance={distance:F4}m " +
+                          $"eventTracked={(right ? _rightTracked : _leftTracked)}");
+            if (_recording && right)
+                _recSamples.Add(new GestureSample { t = _recT, d = distance, tr = valid ? 1 : 0,
+                    x = position.x, y = position.y, z = position.z, hint = (int)hint });
+            var edges = calibratedContinuousNativeEdges ? PinchInputModel.EdgeMode.Continuous : PinchInputModel.EdgeMode.Discrete;
+            model.Update(distance, valid, position, dt, hint, edges);
+        }
+
+        void ReportNativeFailure(string operation, Exception ex)
+        {
+            if (Time.realtimeSinceStartup < _nextNativeError) return;
+            _nextNativeError = Time.realtimeSinceStartup + 5f;
+            Debug.LogWarning($"[PinchFSM] SDK read failed ({operation}): {ex}");
+        }
+
+        static PinchInputModel.GestureHint ConvertHint(GestureType type) => type switch
+        {
+            GestureType.Pinch => PinchInputModel.GestureHint.Pinch,
+            GestureType.OpenPinch => PinchInputModel.GestureHint.OpenPinch,
+            GestureType.Grip => PinchInputModel.GestureHint.Grip,
+            GestureType.Palm => PinchInputModel.GestureHint.Palm,
+            _ => PinchInputModel.GestureHint.None
+        };
 
         void Feed(PinchInputModel model, HandType hand, bool tracked, bool sdkUp, GesEventInput ges, float dt)
         {
