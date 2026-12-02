@@ -1,0 +1,53 @@
+apply plugin: 'com.android.library'
+**APPLY_PLUGINS**
+
+dependencies {
+    implementation fileTree(dir: 'libs', include: ['*.jar'])
+    // Rokid UXR 3.0.3 extension plugin (hand tracking / voice runtime services, docs/04 s8).
+    // Repository is declared in SettingsTemplate.gradle (maven.rokid.com).
+    // NOTE 1: the DEPS placeholder below must stay on its OWN line. The Rokid package
+    //   injects its local .aar deps there; putting it on the same line as the previous
+    //   statement makes Groovy parse it as a command chain
+    //   implementation(...)implementation(...) -> "Could not find method implementation()".
+    // NOTE 2: never write the placeholder token inside a comment. The Rokid processor
+    //   does a blind text replacement of every occurrence, so mentioning it in a comment
+    //   truncates that comment and breaks the generated build.gradle.
+    // NOTE 3: this file MUST stay pure ASCII. Unity/Gradle mangles non-ASCII characters
+    //   in the generated build.gradle ("Unexpected character" syntax error).
+    implementation("com.rokid.uxrplugin:rkuxrextend:3.0.3-20250115.072636-1")
+**DEPS**}
+
+android {
+    namespace "com.unity3d.player"
+    ndkPath "**NDKPATH**"
+    compileSdkVersion **APIVERSION**
+    buildToolsVersion '**BUILDTOOLS**'
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    defaultConfig {
+        minSdkVersion **MINSDKVERSION**
+        targetSdkVersion **TARGETSDKVERSION**
+        ndk {
+            abiFilters **ABIFILTERS**
+        }
+        versionCode **VERSIONCODE**
+        versionName '**VERSIONNAME**'
+        consumerProguardFiles 'proguard-unity.txt'**USER_PROGUARD**
+    }
+
+    lintOptions {
+        abortOnError false
+    }
+
+    aaptOptions {
+        noCompress = **BUILTIN_NOCOMPRESS** + unityStreamingAssets.tokenize(', ')
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~"
+    }**PACKAGING_OPTIONS**
+}
+**IL_CPP_BUILD_SETUP**
+**SOURCE_BUILD_SETUP**
+**EXTERNAL_SOURCES**

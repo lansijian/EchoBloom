@@ -1,0 +1,49 @@
+{
+  "scenes": [
+    {
+      "id": "garden",
+      "title": "Synthetic Sample 01",
+      "title_en": "Synthetic Sample 01",
+      "model": "",
+      "photo": "",
+      "size_mul": 1.0,
+      "alpha_mul": 1.0
+    },
+    {
+      "id": "waterfall",
+      "title": "Synthetic Sample 01",
+      "title_en": "Synthetic Sample 01",
+      "model": "",
+      "photo": "",
+      "size_mul": 1.0,
+      "alpha_mul": 1.0
+    },
+    {
+      "id": "autumn",
+      "title": "Synthetic Sample 02",
+      "title_en": "Synthetic Sample 02",
+      "model": "",
+      "photo": "",
+      "size_mul": 1.0,
+      "alpha_mul": 1.0
+    },
+    {
+      "id": "testshot",
+      "title": "Synthetic Sample 03",
+      "title_en": "Synthetic Sample 03",
+      "model": "",
+      "photo": "",
+      "size_mul": 1.0,
+      "alpha_mul": 1.0
+    },
+    {
+      "id": "livetest",
+      "title": "Synthetic Sample 04",
+      "title_en": "Synthetic Sample 04",
+      "model": "",
+      "photo": "",
+      "size_mul": 1.0,
+      "alpha_mul": 1.0
+    }
+  ]
+}

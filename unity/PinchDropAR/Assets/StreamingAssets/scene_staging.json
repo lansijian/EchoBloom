@@ -1,0 +1,54 @@
+{
+  "scenes": [
+    {
+      "id": "garden",
+      "center": [
+        0,
+        0,
+        0
+      ],
+      "radius": 0.36,
+      "splatCount": 64
+    },
+    {
+      "id": "waterfall",
+      "center": [
+        0,
+        0,
+        0
+      ],
+      "radius": 0.36,
+      "splatCount": 64
+    },
+    {
+      "id": "autumn",
+      "center": [
+        0,
+        0,
+        0
+      ],
+      "radius": 0.36,
+      "splatCount": 64
+    },
+    {
+      "id": "testshot",
+      "center": [
+        0,
+        0,
+        0
+      ],
+      "radius": 0.36,
+      "splatCount": 64
+    },
+    {
+      "id": "livetest",
+      "center": [
+        0,
+        0,
+        0
+      ],
+      "radius": 0.36,
+      "splatCount": 64
+    }
+  ]
+}

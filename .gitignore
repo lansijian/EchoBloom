@@ -1,0 +1,15 @@
+[Ll]ibrary/
+[Tt]emp/
+[Ll]ogs/
+[Oo]bj/
+UserSettings/
+Builds/
+*.apk
+*.aab
+*.keystore
+*.jks
+*.bundle
+*.log
+*.csproj
+*.sln
+.env

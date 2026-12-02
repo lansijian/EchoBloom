@@ -1,0 +1,9 @@
+{
+    "name": "PinchDrop.Runtime",
+    "rootNamespace": "PinchDrop",
+    "references": [
+        "Rokid.Unity.XR",
+        "GaussianSplatting"
+    ],
+    "autoReferenced": true
+}

@@ -1,0 +1,17 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1045 &1
+EditorBuildSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Scenes:
+  - enabled: 1
+    path: Assets/PinchDrop/Scenes/Main.unity
+    guid: 3be43baa78604c54aa4d4def0d1a5503
+  - enabled: 1
+    path: Assets/PinchDrop/Scenes/GestureProbe.unity
+    guid: e57816edc3e9e90429f3461e72003d68
+  m_configObjects:
+    com.unity.xr.arfoundation.simulation_settings: {fileID: 11400000, guid: e34d862b9bb0f7f478dbc9305beb35ff, type: 2}
+    com.unity.xr.management.loader_settings: {fileID: 11400000, guid: 19a2fdf40f33f0142b23597ccebe5378, type: 2}
+    com.unity.xr.openxr.settings4: {fileID: 11400000, guid: 6b95e84c3bac07f42b45ae8a60e06faa, type: 2}

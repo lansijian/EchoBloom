@@ -1,0 +1,18 @@
+{
+    "name": "PinchDrop.Editor",
+    "rootNamespace": "PinchDrop.EditorTools",
+    "references": [
+        "PinchDrop.Runtime",
+        "Rokid.Unity.XR",
+        "GaussianSplatting",
+        "GaussianSplattingEditor",
+        "Unity.XR.Management",
+        "Unity.XR.Management.Editor",
+        "Unity.XR.OpenXR",
+        "Unity.XR.OpenXR.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "autoReferenced": true
+}

@@ -1,0 +1,7 @@
+#pragma kernel Check
+RWStructuredBuffer<uint> Output;
+[numthreads(16, 1, 1)]
+void Check(uint3 id : SV_DispatchThreadID)
+{
+    Output[id.x] = 7 + 3 * id.x;
+}
