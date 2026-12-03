@@ -12,7 +12,11 @@ namespace PinchDrop
         const float HoldSeconds = 2f;
         const long LogLimitBytes = 512 * 1024;
         const int QueueLimit = 128;
-        static readonly string[] Modes = { "A", "B", "C", "D", "E", "F", "H", "G", "input", "HUD", "controller" };
+        const int SpatialModeCount = 6;
+        static readonly string[] Modes = {
+            "spatial-raw", "spatial-calibrated", "spatial-front", "spatial-palm", "spatial-reveal", "spatial-axes",
+            "A", "B", "C", "D", "E", "F", "H", "G", "input", "HUD", "controller"
+        };
         static readonly string[] Glyphs =
         {
             "01110100011000111111100011000110001", "11110100011000111110100011000111110",
@@ -156,6 +160,8 @@ namespace PinchDrop
 
         void DrawBadge(Camera camera)
         {
+            int glyph = index - SpatialModeCount;
+            if (glyph < 0) return;
             var template = Resources.Load<Material>("HUDText");
             if (!camera || !template) return;
             badge = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -168,8 +174,8 @@ namespace PinchDrop
             var pixels = new Color32[63];
             for (int y = 0; y < 7; y++)
             for (int x = 0; x < 5; x++)
-                if (Glyphs[index][y * 5 + x] == '1')
-                    pixels[(7 - y) * 7 + x + 1] = index == 9 ? new Color32(255, 221, 69, 255) : new Color32(100, 240, 255, 255);
+                if (Glyphs[glyph][y * 5 + x] == '1')
+                    pixels[(7 - y) * 7 + x + 1] = glyph == 9 ? new Color32(255, 221, 69, 255) : new Color32(100, 240, 255, 255);
             badgeTexture.SetPixels32(pixels);
             badgeTexture.Apply();
             badgeMaterial = new Material(template) { mainTexture = badgeTexture, renderQueue = 3001 };

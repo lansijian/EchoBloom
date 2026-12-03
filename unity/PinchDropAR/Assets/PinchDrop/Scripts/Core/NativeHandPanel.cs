@@ -48,10 +48,11 @@ namespace PinchDrop
             string mode = DeviceDiagnostics.CurrentMode;
             bool detail = mode == "input";
             bool controller = mode == "controller";
+            bool spatial = PinchSceneController.ParseSpatialMode(mode, out var spatialMode);
             var input = PinchInputState.Instance;
             bool waiting = mode == "game" && input &&
                 (!input.Right.TrackingValid || !NativeHandReadiness.GestureActive);
-            panel.SetActive(detail || controller || waiting);
+            panel.SetActive(detail || controller || spatial || waiting);
             UpdateJoints(detail && input ? input : null);
             if (!panel.activeSelf || Time.unscaledTime < nextText) return;
             nextText = Time.unscaledTime + 0.2f;
@@ -63,7 +64,22 @@ namespace PinchDrop
                 if (input.Right.TrackingValid && input.CurrentRightHint == PinchInputModel.GestureHint.Pinch) state = "PINCH_DETECTED";
                 if (input.Right.TrackingValid && input.CurrentRightHint == PinchInputModel.GestureHint.OpenPinch) state = "RELEASE_DETECTED";
             }
-            if (controller) SetText("INPUT SOURCE: CONTROLLER DIAGNOSTIC\nPHASE " + (scene ? scene.Phase.ToString() : "NONE"));
+            if (spatial && scene)
+            {
+                var camera = transform;
+                var fwd = SpatialStage.HorizontalForward(camera.rotation);
+                var profileId = scene.PlacementSceneId;
+                var loaded = scene.PlacementRenderer;
+                var stage = scene.Stage;
+                SplatSceneLoader.TryGetStaging(profileId ?? "", out var profile);
+                SetText($"{mode}  {profileId}\n{NativeHandReadiness.Glass} XR {NativeHandReadiness.XrRunning} GEST {NativeHandReadiness.GestureActive}\n" +
+                    $"CAM {camera.position:F2} FLAT {fwd:F2}\n" +
+                    (input && input.Right.TrackingValid ? $"HAND {input.Right.Position:F2} D {Vector3.Distance(input.Right.Position,camera.position):F2}\n" : "HAND UNTRACKED\n") +
+                    (loaded ? $"PTS {scene.PlacementPointCount} P90 {profile?.radius:F2} P95 {profile?.p95:F2}\n" : "ASSET WAITING\n") +
+                    (scene.HasStage ? $"LOCAL {stage.LocalCenter:F2}  WORLD {loaded.TransformPoint(stage.LocalCenter):F2}\nSTAGE {stage.Center:F2}\nSCALE {stage.Scale:F3} D {stage.Distance:F2}\n" : "") +
+                    $"{scene.Phase} {scene.PlacementProgress:P0}");
+            }
+            else if (controller) SetText("INPUT SOURCE: CONTROLLER DIAGNOSTIC\nPHASE " + (scene ? scene.Phase.ToString() : "NONE"));
             else if (!detail) SetText(state);
             else SetText($"{state}\nBUILD {Application.buildGUID}\nGLASS {NativeHandReadiness.Glass}\n" +
                 $"XR {NativeHandReadiness.XrRunning} CAMERA {NativeHandReadiness.CameraGranted}\n" +

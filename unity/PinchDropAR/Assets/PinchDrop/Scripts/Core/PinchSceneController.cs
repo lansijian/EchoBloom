@@ -9,7 +9,7 @@ namespace PinchDrop
     /// Windows 原型 prototype/interaction.py 的 Unity 移植（R2 可运行版）。
     /// 右手 Pinch（捏合）进入 Gather；OpenPinch（张开）进入 Reveal；场景从掌心锚点绽放。
     /// </summary>
-    public class PinchSceneController : MonoBehaviour
+    public partial class PinchSceneController : MonoBehaviour
     {
         public enum PinchPhase { ShowPhoto, Gather, Reveal, Shown, GatherBack }
 
@@ -128,6 +128,7 @@ namespace PinchDrop
 
         void Start()
         {
+            InitSpatialParticles();
             // 设备能力诊断（R262）：UGS 的排序 compute shader 要求 wavebasic/waveballot
             // （SplatUtilities.compute 里 #pragma require wavebasic + waveballot + use_dxc），
             // 只有 Vulkan 的 subgroup 能满足；若设备回退到 GLES3，GpuSorting.m_Valid 会变 false，
@@ -251,7 +252,7 @@ namespace PinchDrop
             var pos = m_Input.FsmHand.Position;
             if (Phase == PinchPhase.ShowPhoto && m_SceneConfigurationReady)
             {
-                _anchor = (pos == Vector3.zero ? _anchor : pos) + Vector3.up * anchorLift;
+                _anchor = (pos == Vector3.zero ? _anchor : pos) + Vector3.up * (usePalmToStage ? 0f : anchorLift);
                 _anchorValid = true;
                 ReportModelEdge("Enter", "FSM_TRANSITION_ACCEPTED", PinchPhase.Gather);
                 SetPhase(PinchPhase.Gather);
@@ -278,6 +279,7 @@ namespace PinchDrop
             }
             m_ReleaseVelocity = releaseVelocity; // release speed drives the reveal momentum
             ReportModelEdge("Exit", "FSM_TRANSITION_ACCEPTED", PinchPhase.Reveal);
+            if (QueueSpatialRelease(m_Input.FsmHand.Position)) return;
             SetPhase(PinchPhase.Reveal);
         }
 
@@ -397,14 +399,13 @@ namespace PinchDrop
         {
             if (gatherParticles == null || photoCard == null) return;
             var t = photoCard.transform;
-            var ext = new Vector3(t.localScale.x, t.localScale.y, 0f); // Quad 单位面片 ×2
             for (int i = 0; i < count; i++)
             {
                 float u = UnityEngine.Random.value, v = UnityEngine.Random.value;
                 var ep = new ParticleSystem.EmitParams
                 {
-                    position = t.position + t.rotation * new Vector3((u - 0.5f) * ext.x, (v - 0.5f) * ext.y, 0f),
-                    startLifetime = 1.4f,
+                    position = t.TransformPoint(new Vector3(u - 0.5f, v - 0.5f, 0f)),
+                    startLifetime = Mathf.Lerp(0.13f, ParticleFlightLimit, UnityEngine.Random.value),
                     startSize = 0.014f,
                     startColor = Color.white,
                 };
@@ -413,8 +414,7 @@ namespace PinchDrop
                     try { ep.startColor = m_PhotoTex.GetPixelBilinear(u, v); }
                     catch { ep.startColor = new Color(1f, 0.75f, 0.4f); } // 非 readable 纹理回退
                 }
-                var dir = (_anchor - ep.position).normalized;
-                ep.velocity = dir * (1.6f + UnityEngine.Random.value * 1.2f);
+                ep.velocity = SpatialStage.ArrivalVelocity(ep.position, _anchor, ep.startLifetime);
                 gatherParticles.Emit(ep, 1);
             }
         }
@@ -478,6 +478,7 @@ namespace PinchDrop
             {
                 ClearRevealEffectOnAllVariants();
                 splatScene.SetActive(false);
+                RestoreStage();
             }
             // M7: nodes live only inside the revealed space
             if (memoryNodes != null)
@@ -504,6 +505,8 @@ namespace PinchDrop
                         if (splatSceneVariants[i])
                             splatSceneVariants[i].SetActive(i == sceneIndex);
                 splatScene.SetActive(true);
+                m_RevealRenderer = ActiveVariantRenderer();
+                if (PrepareStage()) return;
                 // R280: only relocate the splat root when a real pinch has produced an anchor.
                 // _anchor defaults to Vector3.zero, and the roots are authored at (0, 1.2, -3)
                 // sitting in front of the camera at (0, 1.5, -3); writing the default moves them
@@ -580,10 +583,11 @@ namespace PinchDrop
             {
                 // the scene stays up; the disintegrate wave (mode 2) collapses it toward the hand
                 m_ReleaseVelocity = Vector3.zero;
+                BeginSpatialFold();
             }
             if (p == PinchPhase.Shown && splatScene)
             {
-                splatScene.transform.localScale = Vector3.one;
+                if (!m_HasAuthoredPose) splatScene.transform.localScale = Vector3.one;
                 if (m_RevealRenderer != null) m_RevealRenderer.ClearRevealEffect();
             }
         }
@@ -666,6 +670,18 @@ namespace PinchDrop
 
             if (Phase == PinchPhase.Gather)
             {
+                if (m_ReleaseQueued)
+                {
+                    SteerPhotoParticles();
+                    m_ReleaseWait -= dt;
+                    if (m_ReleaseWait <= 0f)
+                    {
+                        m_ReleaseQueued = false;
+                        if (gatherParticles) gatherParticles.Clear();
+                        SetPhase(PinchPhase.Reveal);
+                    }
+                    return;
+                }
                 // M7: continuous gathering driven by pinch strength. The anchor chases the live
                 // hand position so the particles condense into the moving palm, and the photo
                 // card dissolves proportionally instead of vanishing.
@@ -673,7 +689,7 @@ namespace PinchDrop
                 if (m_Input != null && m_Input.FsmHand.TrackingValid)
                 {
                     strength = m_Input.FsmHand.Strength;
-                    var handPos = m_Input.FsmHand.Position + Vector3.up * anchorLift;
+                    var handPos = m_Input.FsmHand.Position + Vector3.up * (usePalmToStage ? 0f : anchorLift);
                     _anchor = Vector3.Lerp(_anchor, handPos, 4f * dt);
                 }
                 if (m_GatherLoop != null)
@@ -692,6 +708,7 @@ namespace PinchDrop
                     m_EmitAccum -= 1f;
                     EmitPhotoParticles(1);
                 }
+                SteerPhotoParticles();
 
                 if (photoCard != null)
                 {
@@ -706,6 +723,12 @@ namespace PinchDrop
             else if (Phase == PinchPhase.Reveal && splatScene)
             {
                 float k = Mathf.Clamp01(_phaseT / m_RevealDurationThisTime);
+                if (HasStage)
+                {
+                    StepSpatialReveal(k);
+                    if (k >= 1f) SetPhase(PinchPhase.Shown);
+                    return;
+                }
                 // R313: the ramp is a point-to-point human reach, so it uses the minimum-jerk
                 // curve rather than Mathf.SmoothStep. SmoothStep starts with a real acceleration kick
                 // (its d2/du2 at 0 is 6) and peaks within the first frames, which reads as a pop;
@@ -737,6 +760,12 @@ namespace PinchDrop
                 // disintegrate twin of the reveal: the wave sweeps outward from the hand and
                 // collapses splats toward it (mode 2), ending back on the photo page.
                 float k2 = Mathf.Clamp01(_phaseT / m_RevealDurationThisTime);
+                if (HasStage)
+                {
+                    StepSpatialFold(k2);
+                    if (k2 >= 1f) SetPhase(PinchPhase.ShowPhoto);
+                    return;
+                }
                 // watchdog: a hang here is unrecoverable for the user - force the photo page
                 if (_phaseT > m_RevealDurationThisTime * 3f + 1f)
                 {

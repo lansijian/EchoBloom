@@ -69,6 +69,20 @@ namespace PinchDrop
                 yield break;
             }
 
+            if (PinchSceneController.ParseSpatialMode(mode, out var spatialMode))
+            {
+                while (!scene.ConfigurationReady) yield return null;
+                cameraUnderTest = Camera.main;
+                if (!cameraUnderTest) yield break;
+                Camera.onPreCull += InspectEye;
+                if (!cameraUnderTest.GetComponent<NativeHandPanel>())
+                    cameraUnderTest.gameObject.AddComponent<NativeHandPanel>();
+                gameObject.AddComponent<SpatialCalibrationOverlay>().SetScene(scene);
+                scene.SetPlacementMode(spatialMode, mode == "spatial-axes");
+                Debug.Log($"[EchoBloom {mode}] spatial isolation active; wait for a real pinch and release in D/E");
+                yield break;
+            }
+
             // G follows the regular gameplay path so Plan A is driven by the existing FSM.
             if (mode == "G")
             {
@@ -346,6 +360,9 @@ namespace PinchDrop
                       $"stereo={cam.stereoEnabled} mode={UnityEngine.XR.XRSettings.stereoRenderingMode} " +
                       $"target={cam.pixelWidth}x{cam.pixelHeight} xrEye={UnityEngine.XR.XRSettings.eyeTextureWidth}x{UnityEngine.XR.XRSettings.eyeTextureHeight} " +
                       $"projection={cam.projectionMatrix} view={cam.worldToCameraMatrix}");
+            if (cam.stereoEnabled)
+                foreach (var eye in new[] { Camera.StereoscopicEye.Left, Camera.StereoscopicEye.Right })
+                    Debug.Log($"[EchoBloom {mode}] reportedEye={eye} projection={cam.GetStereoProjectionMatrix(eye)} view={cam.GetStereoViewMatrix(eye)}");
         }
 
         void OnDestroy()

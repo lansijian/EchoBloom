@@ -10,6 +10,12 @@ namespace PinchDrop.EditorTools
     // Same shape as PlayPixelProbeLauncher: set env var, open scene, EnterPlaymode, no -quit.
     public static class PlayFrameCaptureLauncher
     {
+        public static void RunSpatial()
+        {
+            EditorSceneManager.OpenScene("Assets/PinchDrop/Scenes/Main.unity", OpenSceneMode.Single);
+            EditorApplication.EnterPlaymode();
+        }
+
         public static void Run()
         {
             var proj = Directory.GetParent(Application.dataPath).FullName;

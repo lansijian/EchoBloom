@@ -150,6 +150,14 @@ namespace PinchDrop
             public string id;
             public float[] center;
             public float radius;
+            public float p95, p985;
+            public float[] extent;
+            public int splatCount;
+            public string assetHash, convention;
+            public string importedDataHash;
+            public float[] assetToUnityRotation;
+            public bool flipDepth;
+            public float uniformScale, targetDistance, verticalOffset;
         }
 
         [Serializable]

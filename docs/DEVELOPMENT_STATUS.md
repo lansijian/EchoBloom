@@ -7,3 +7,7 @@
 ## M9.2 native hand tracking candidate
 
 This branch adds Rokid OpenXR Support, gates the official RKInput startup on device readiness, and consumes current SDK tracking and classified pinch edges. The scoped hand panel and controller diagnostics report separate input sources. On-device hand data, pinch-driven reveal, and stereo verification remain pending. The public project continues to use synthetic assets.
+
+## M9.3 spatial placement candidate
+
+The world-space stage captures the release pose, keeps asset basis conversion separate from scale, and moves the Gaussian from the palm to a fixed view-aligned position. A second layer drives opacity and size through the existing reveal shader while preserving Gaussian center positions. The public build comparison uses the synthetic sample and needs separate headset visual validation.

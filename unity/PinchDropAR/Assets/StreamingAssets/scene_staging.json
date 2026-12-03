@@ -8,7 +8,26 @@
         0
       ],
       "radius": 0.36,
-      "splatCount": 64
+      "p95": 0.36,
+      "p985": 0.36,
+      "extent": [
+        0.22,
+        0.22,
+        0.1
+      ],
+      "splatCount": 64,
+      "uniformScale": 1.0,
+      "targetDistance": 1.35,
+      "verticalOffset": -0.06,
+      "convention": "procedural-world",
+      "assetToUnityRotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "flipDepth": false,
+      "assetHash": "EchoBloomTiny"
     },
     {
       "id": "waterfall",
@@ -18,7 +37,26 @@
         0
       ],
       "radius": 0.36,
-      "splatCount": 64
+      "p95": 0.36,
+      "p985": 0.36,
+      "extent": [
+        0.22,
+        0.22,
+        0.1
+      ],
+      "splatCount": 64,
+      "uniformScale": 1.0,
+      "targetDistance": 1.35,
+      "verticalOffset": -0.06,
+      "convention": "procedural-world",
+      "assetToUnityRotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "flipDepth": false,
+      "assetHash": "EchoBloomTiny"
     },
     {
       "id": "autumn",
@@ -28,7 +66,26 @@
         0
       ],
       "radius": 0.36,
-      "splatCount": 64
+      "p95": 0.36,
+      "p985": 0.36,
+      "extent": [
+        0.22,
+        0.22,
+        0.1
+      ],
+      "splatCount": 64,
+      "uniformScale": 1.0,
+      "targetDistance": 1.35,
+      "verticalOffset": -0.06,
+      "convention": "procedural-world",
+      "assetToUnityRotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "flipDepth": false,
+      "assetHash": "EchoBloomTiny"
     },
     {
       "id": "testshot",
@@ -38,7 +95,26 @@
         0
       ],
       "radius": 0.36,
-      "splatCount": 64
+      "p95": 0.36,
+      "p985": 0.36,
+      "extent": [
+        0.22,
+        0.22,
+        0.1
+      ],
+      "splatCount": 64,
+      "uniformScale": 1.0,
+      "targetDistance": 1.35,
+      "verticalOffset": -0.06,
+      "convention": "procedural-world",
+      "assetToUnityRotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "flipDepth": false,
+      "assetHash": "EchoBloomTiny"
     },
     {
       "id": "livetest",
@@ -48,7 +124,26 @@
         0
       ],
       "radius": 0.36,
-      "splatCount": 64
+      "p95": 0.36,
+      "p985": 0.36,
+      "extent": [
+        0.22,
+        0.22,
+        0.1
+      ],
+      "splatCount": 64,
+      "uniformScale": 1.0,
+      "targetDistance": 1.35,
+      "verticalOffset": -0.06,
+      "convention": "procedural-world",
+      "assetToUnityRotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "flipDepth": false,
+      "assetHash": "EchoBloomTiny"
     }
   ]
 }
