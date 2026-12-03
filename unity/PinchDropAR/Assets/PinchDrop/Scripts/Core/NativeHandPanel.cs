@@ -50,10 +50,9 @@ namespace PinchDrop
             bool controller = mode == "controller";
             bool spatial = PinchSceneController.ParseSpatialMode(mode, out var spatialMode);
             var input = PinchInputState.Instance;
-            bool waiting = mode == "game" && input &&
-                (!input.Right.TrackingValid || !NativeHandReadiness.GestureActive);
-            panel.SetActive(detail || controller || spatial || waiting);
-            UpdateJoints(detail && input ? input : null);
+            panel.SetActive(detail || controller || spatial);
+            bool guideTips = mode == "game" && scene && scene.RightTutorialMarkers;
+            UpdateJoints((detail || guideTips) && input ? input : null, guideTips);
             if (!panel.activeSelf || Time.unscaledTime < nextText) return;
             nextText = Time.unscaledTime + 0.2f;
             string state = NativeHandReadiness.Status;
@@ -127,7 +126,7 @@ namespace PinchDrop
             mesh.RecalculateBounds();
         }
 
-        void UpdateJoints(PinchInputState input)
+        void UpdateJoints(PinchInputState input, bool rightTipsOnly)
         {
             for (int side = 0; side < 2; side++)
             {
@@ -136,7 +135,7 @@ namespace PinchDrop
                 bool tracked = model != null && model.TrackingValid && input.NativeFrameFresh;
                 for (int i = 0; i < Joints.Length; i++)
                 {
-                    if (tracked)
+                    if (tracked && (!rightTipsOnly || (side == 1 && i >= 2)))
                     {
                         try
                         {

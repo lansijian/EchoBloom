@@ -640,9 +640,10 @@ struct SplatViewData
 //
 // One could hope someday Unity will fix all this upside-down thingy...
 float4 _CameraTargetTexture_TexelSize;
+float _SplatEyeOrientation;
 void FlipProjectionIfBackbuffer(inout float4 vpos)
 {
-    if (_CameraTargetTexture_TexelSize.z == 1.0)
+    if (_SplatEyeOrientation < -0.5 || (_SplatEyeOrientation < 0.5 && _CameraTargetTexture_TexelSize.z == 1.0))
         vpos.y = -vpos.y;
 }
 

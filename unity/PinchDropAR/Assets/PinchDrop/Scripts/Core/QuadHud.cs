@@ -9,7 +9,7 @@ namespace PinchDrop
     /// This build has no textrendering module (TextMesh/uGUI Text are null in players - v17 NRE,
     /// DiagTextMesh native crash) and IMGUI never reaches camera renders, so the UI is rendered
     /// as mesh-backed alpha-textured quads.
-    /// Textures come from tools/make_ui_textures.py (DejaVuSans bitmaps of our own strings).
+    /// Chinese text and the original gesture diagrams come from tools/make_ui_textures.py.
     /// API mirrors the old ExperienceHud: SetTip/SetGuide/SetProgress/SetWarning/SetToast/SetPaused.
     /// </summary>
     public class QuadHud : MonoBehaviour
@@ -18,7 +18,7 @@ namespace PinchDrop
         public static QuadHud Instance => _instance;
 
         readonly Dictionary<string, Texture2D> _tex = new Dictionary<string, Texture2D>();
-        GameObject _tip, _guide, _progress, _warning, _toast, _pause;
+        GameObject _tip, _guide, _progress, _warning, _toast, _pause, _demo;
         Material _mat;
         bool _warningVisible;
         Mesh _quad;
@@ -63,7 +63,7 @@ namespace PinchDrop
         static Vector3 LineScale(Texture2D texture)
         {
             float aspect = (float)texture.width / texture.height;
-            float height = Mathf.Min(LineH, 0.68f / aspect);
+            float height = Mathf.Min(LineH * Mathf.Clamp(texture.height / 78f, 1f, 1.55f), 0.68f / aspect);
             return new Vector3(height * aspect, height, 1f);
         }
 
@@ -109,7 +109,7 @@ namespace PinchDrop
             try
             {
                 _tip = MakeQuad("Tip", new Vector3(0f, 0.197f, 1.1f), "tip_pickup", 0.9f);
-                _guide = MakeQuad("Guide", new Vector3(0f, 0.146f, 1.1f), "guide", 0.95f);
+                _guide = MakeQuad("Guide", new Vector3(0f, 0.118f, 1.1f), "guide", 0.95f);
                 _guideMr = _guide.GetComponent<MeshRenderer>();
                 _progress = MakeQuad("Progress", new Vector3(0f, -0.197f, 1.1f), "prog_waterfall_0", 0.75f);
                 _progressMr = _progress.GetComponent<MeshRenderer>();
@@ -118,6 +118,8 @@ namespace PinchDrop
                 _toast = MakeQuad("Toast", new Vector3(0f, -0.197f, 1.1f), "toast_next", 0.9f);
                 _toastMr = _toast.GetComponent<MeshRenderer>();
                 _pause = MakeQuad("Pause", new Vector3(0f, 0.0f, 1.1f), "pause", 0.95f);
+                _demo = MakeQuad("Gesture demonstration", new Vector3(0.26f, -0.135f, 1.1f), "hand_open", 1f);
+                _demo.SetActive(false);
                 _guide.SetActive(false);
                 _progress.SetActive(false);
                 _warning.SetActive(false);
@@ -154,6 +156,16 @@ namespace PinchDrop
             if (_guide == null) return;
             if (show) ShowLine(_guide, _guideMr, texName);
             else _guide.SetActive(false);
+        }
+
+        public void SetDemo(bool show, bool pinching, float seconds)
+        {
+            if (!_demo) return;
+            _demo.SetActive(show);
+            if (!show) return;
+            string frame = pinching && Mathf.Repeat(seconds, 1.6f) > 0.8f ? "hand_pinch" : "hand_open";
+            _demo.GetComponent<MeshRenderer>().sharedMaterial.mainTexture = LoadTex(frame);
+            _demo.transform.localScale = Vector3.one * 0.13f;
         }
 
         public void SetProgress(string texName, bool show)

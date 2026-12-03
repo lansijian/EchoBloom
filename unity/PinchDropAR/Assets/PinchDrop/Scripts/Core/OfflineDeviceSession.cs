@@ -12,9 +12,9 @@ namespace PinchDrop
         const float HoldSeconds = 2f;
         const long LogLimitBytes = 512 * 1024;
         const int QueueLimit = 128;
-        const int SpatialModeCount = 6;
+        const int SpatialModeCount = 7;
         static readonly string[] Modes = {
-            "spatial-raw", "spatial-calibrated", "spatial-front", "spatial-palm", "spatial-reveal", "spatial-axes",
+            "spatial-raw", "spatial-calibrated", "spatial-front", "spatial-palm", "spatial-reveal", "spatial-axes", "spatial-orient",
             "A", "B", "C", "D", "E", "F", "H", "G", "input", "HUD", "controller"
         };
         static readonly string[] Glyphs =
@@ -36,6 +36,7 @@ namespace PinchDrop
         float nextFlush;
         float frameSeconds;
         int frames;
+        PinchSceneController experience;
         long outputBytes;
         GameObject badge;
         Material badgeMaterial;
@@ -116,8 +117,12 @@ namespace PinchDrop
             {
                 nextFlush = now + 2f;
                 if (frames > 1 && Application.isFocused)
+                {
+                    if (!experience) experience = FindObjectOfType<PinchSceneController>();
                     Debug.Log($"[EchoBloom] frame sample mode={DeviceDiagnostics.CurrentMode} count={frames} " +
-                              $"meanFrameMs={1000f * frameSeconds / frames:F1} stereo={UnityEngine.XR.XRSettings.isDeviceActive}");
+                              $"meanFrameMs={1000f * frameSeconds / frames:F1} stereo={UnityEngine.XR.XRSettings.isDeviceActive} " +
+                              $"{(experience ? experience.FrameContext : "")}");
+                }
                 frames = 0;
                 frameSeconds = 0;
                 Flush();
@@ -131,10 +136,21 @@ namespace PinchDrop
                 return;
             }
             if (pressedAt < 0f) return;
-            bool longPress = now - pressedAt >= HoldSeconds;
+            float duration = now - pressedAt;
             pressedAt = -1f;
-            if (longPress) ChangeMode(index < 0 ? 0 : -1);
-            else if (index >= 0 && Modes[index] != "controller") ChangeMode((index + 1) % Modes.Length);
+            if (duration >= HoldSeconds) ChangeMode(index < 0 ? 0 : -1);
+            else if (index < 0)
+            {
+                if (!experience) experience = FindObjectOfType<PinchSceneController>();
+                if (experience) experience.ConfirmReleased(duration);
+            }
+            else if (Modes[index] == "spatial-orient" && duration < 0.65f)
+            {
+                if (!experience) experience = FindObjectOfType<PinchSceneController>();
+                var diagnostic = FindObjectOfType<DeviceDiagnostics>();
+                if (diagnostic) diagnostic.NextOrientationCandidate(experience);
+            }
+            else if (Modes[index] != "controller") ChangeMode((index + 1) % Modes.Length);
         }
 
         void ChangeMode(int next)

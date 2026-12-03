@@ -198,6 +198,11 @@ namespace GaussianSplatting.Runtime
             // We only need this to determine whether we're rendering into backbuffer or not. However, detection this
             // way only works in BiRP so only do it here.
             m_CommandBuffer.SetGlobalTexture(GaussianSplatRenderer.Props.CameraTargetTexture, BuiltinRenderTextureType.CameraTarget);
+            // An XR eye is a render target even when Unity binds it as CameraTarget.
+            // Its GPU projection already supplies the eye surface orientation. The
+            // legacy texel-size sentinel cannot distinguish that surface from a backbuffer.
+            bool legacyEyeComparison = GaussianSplatRenderer.ForceLegacyEyeFlip;
+            m_CommandBuffer.SetGlobalFloat("_SplatEyeOrientation", legacyEyeComparison ? -1f : cam.stereoEnabled ? 1f : 0f);
 
             // add sorting, view calc and drawing commands for each splat object
             Material matComposite = SortAndRenderSplats(cam, m_CommandBuffer);
@@ -214,6 +219,8 @@ namespace GaussianSplatting.Runtime
     [ExecuteInEditMode]
     public class GaussianSplatRenderer : MonoBehaviour
     {
+        public static bool ForceLegacyEyeFlip { get; set; }
+
         public enum RenderMode
         {
             Splats,

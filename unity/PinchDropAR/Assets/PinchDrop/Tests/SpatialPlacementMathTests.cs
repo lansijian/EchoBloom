@@ -86,6 +86,21 @@ namespace PinchDrop.Tests
             Assert.That(Vector3.Dot(matrix.MultiplyVector(Vector3.back).normalized, Vector3.forward), Is.GreaterThan(.999f));
             Assert.That(matrix.MultiplyVector(Vector3.right).magnitude,
                 Is.EqualTo(matrix.MultiplyVector(Vector3.forward).magnitude).Within(1e-5f));
+            Assert.That(matrix.determinant, Is.LessThan(0f));
+        }
+
+        [Test] public void ExploreBoundedZoomPreservesDepthAndRejectsAHeadInsideFrontPlane()
+        {
+            var stage = SpatialPlacementMathTests.Build(Pose.identity, Vector3.forward, SpatialPlacementMathTests.Profile(true));
+            var bounds = new Bounds(stage.LocalCenter + new Vector3(0f, 0f, 0.35f), new Vector3(3f, 2f, 7f));
+            const float zoom = 0.44f;
+            Assert.IsTrue(stage.TryExplore(bounds, zoom, 1.1f, 0.05f, Vector3.zero, out var center));
+            var world = stage.Matrix(center, zoom);
+            Assert.That(Vector3.Dot(center, stage.Forward) - stage.FrontExtent(bounds) * zoom, Is.EqualTo(1.1f).Within(1e-5f));
+            Assert.That(world.MultiplyVector(Vector3.up), Is.EqualTo(Vector3.up * zoom));
+            Assert.That(world.MultiplyVector(Vector3.back), Is.EqualTo(Vector3.forward * zoom));
+            var headTooNear = stage.Center - stage.Forward * stage.FrontExtent(bounds) * stage.Scale;
+            Assert.IsFalse(stage.TryExplore(bounds, zoom, 1.1f, 0.05f, headTooNear, out _));
         }
     }
 }

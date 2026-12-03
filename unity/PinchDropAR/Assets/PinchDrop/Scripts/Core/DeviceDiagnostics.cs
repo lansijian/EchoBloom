@@ -18,6 +18,8 @@ namespace PinchDrop
         Material markerTemplate;
         readonly HashSet<Camera.MonoOrStereoscopicEye> seenEyes = new HashSet<Camera.MonoOrStereoscopicEye>();
         readonly List<Material> materials = new List<Material>();
+        int orientationCandidate;
+        static readonly string[] OrientationHints = { "diag_orient", "diag_x", "diag_y", "diag_z", "diag_depth", "diag_legacy" };
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Initialize()
@@ -57,7 +59,16 @@ namespace PinchDrop
         internal static void SelectOfflineMode(string next)
         {
             mode = next;
+            GaussianSplatRenderer.ForceLegacyEyeFlip = false;
             GaussianSplatRenderer.LogResourceLifecycle = !string.IsNullOrEmpty(mode);
+        }
+
+        internal void NextOrientationCandidate(PinchSceneController scene)
+        {
+            if (!scene || mode != "spatial-orient") return;
+            orientationCandidate = (orientationCandidate + 1) % OrientationHints.Length;
+            scene.ShowOrientationCandidate(orientationCandidate);
+            if (QuadHud.Instance) QuadHud.Instance.SetTip(OrientationHints[orientationCandidate]);
         }
 
         IEnumerator Start()
@@ -79,6 +90,8 @@ namespace PinchDrop
                     cameraUnderTest.gameObject.AddComponent<NativeHandPanel>();
                 gameObject.AddComponent<SpatialCalibrationOverlay>().SetScene(scene);
                 scene.SetPlacementMode(spatialMode, mode == "spatial-axes");
+                if (mode == "spatial-orient") scene.ShowOrientationCandidate(0);
+                ShowDiagnosticTitle(cameraUnderTest);
                 Debug.Log($"[EchoBloom {mode}] spatial isolation active; wait for a real pinch and release in D/E");
                 yield break;
             }
@@ -91,11 +104,13 @@ namespace PinchDrop
             }
             if (mode == "input")
             {
+                ShowDiagnosticTitle(Camera.main);
                 if (Application.platform != RuntimePlatform.Android) yield return Calibrate();
                 yield break;
             }
             if (mode == "controller")
             {
+                ShowDiagnosticTitle(Camera.main);
                 if (PinchInputState.Instance) PinchInputState.Instance.ControllerDiagnosticActive = true;
                 Debug.Log("[EchoBloom] INPUT SOURCE: CONTROLLER DIAGNOSTIC");
                 yield break;
@@ -124,6 +139,7 @@ namespace PinchDrop
             // Allow the SDK camera to publish a pose before placing world references.
             for (int frame = 0; frame < 12; frame++) yield return null;
             transform.SetPositionAndRotation(cameraUnderTest.transform.position, cameraUnderTest.transform.rotation);
+            ShowDiagnosticTitle(cameraUnderTest);
             Camera.onPreCull += InspectEye;
             if (mode == "A" || mode == "HUD") MakeTarget(PrimitiveType.Quad, new Vector3(0f, -0.16f, 1.4f), 0.26f, Color.cyan);
             if (mode == "B") EmitParticles(scene);
@@ -143,6 +159,20 @@ namespace PinchDrop
                 yield return ConfirmHud();
             }
             Debug.Log($"[EchoBloom {mode}] setup complete. Record visual and stereo outcomes separately.");
+        }
+
+        static void ShowDiagnosticTitle(Camera camera)
+        {
+            QuadHud.AttachTo(camera);
+            if (!QuadHud.Instance) return;
+            QuadHud.Instance.SetTip(mode switch
+            {
+                "spatial-raw" => "diag_raw", "spatial-calibrated" => "diag_calibrated",
+                "spatial-front" => "diag_front", "spatial-palm" => "diag_palm",
+                "spatial-reveal" => "diag_reveal", "spatial-axes" => "diag_axes",
+                "spatial-orient" => "diag_orient", "input" => "diag_input",
+                "controller" => "diag_controller", _ => "diag_render"
+            });
         }
 
         IEnumerator ShowSplats(PinchSceneController scene)

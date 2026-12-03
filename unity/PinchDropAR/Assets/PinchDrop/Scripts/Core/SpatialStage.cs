@@ -92,6 +92,32 @@ namespace PinchDrop
         public static Vector3 ArrivalVelocity(Vector3 start, Vector3 target, float seconds) =>
             (target - start) / Mathf.Max(seconds, 0.001f);
 
+        public float FrontExtent(Bounds bounds)
+        {
+            // Project the entire authored AABB onto the horizontal stage forward,
+            // including the reflected depth axis. This is a support plane, not a wall.
+            Vector3 axis = Quaternion.Inverse(Rotation) * Forward;
+            axis.z *= DepthSign;
+            return Mathf.Max(0f, Vector3.Dot(Abs(axis), bounds.extents) -
+                Vector3.Dot(axis, bounds.center - LocalCenter));
+        }
+
+        public bool TryExplore(Bounds bounds, float scale, float frontDistance, float near,
+            Vector3 head, out Vector3 center)
+        {
+            center = Center;
+            if (!Finite(scale) || !Finite(frontDistance) || !Finite(near) || !Finite(head) ||
+                scale <= Scale || frontDistance < 0.55f || near <= 0f) return false;
+            float depth = FrontExtent(bounds);
+            float previewFront = Vector3.Dot(Center - head, Forward) - depth * Scale;
+            if (previewFront <= near + 0.3f) return false;
+            // Lock the destination on the preview's axis. Approach at most to the
+            // configured front distance, then grow behind that front support plane.
+            center += Forward * (Mathf.Min(previewFront, Mathf.Max(frontDistance, near + 0.4f)) -
+                previewFront + depth * (scale - Scale));
+            return Finite(center);
+        }
+
         public static bool Finite(Vector3 p) => Finite(p.x) && Finite(p.y) && Finite(p.z);
         static bool Finite(Quaternion q) => Finite(q.x) && Finite(q.y) && Finite(q.z) && Finite(q.w) &&
             Quaternion.Dot(q, q) > 1e-6f && Finite(Quaternion.Dot(q, q));

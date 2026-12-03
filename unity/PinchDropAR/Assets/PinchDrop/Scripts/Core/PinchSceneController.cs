@@ -76,19 +76,10 @@ namespace PinchDrop
         public bool experienceUI = true;
         [Tooltip("跟踪丢失提示的延迟（秒）——短暂丢失不提示")]
         public float trackingLostHintDelay = 0.5f;
-        [Tooltip("掌心停留触发暂停/恢复的时长（秒）；设备端无按键的暂停入口")]
-        public float palmHoldPauseSeconds = 1.0f;
-        [Tooltip("Grip 停留切换到下一段记忆的时长（秒）")]
-        public float gripHoldSwitchSeconds = 0.8f;
         string m_MemoryName = "waterfall";
         string m_UiToast;
         float m_UiToastUntil;
         bool m_Paused;
-        float m_PalmHoldT;
-        float m_GripHoldT;
-        bool m_PalmLatched;
-        float m_pauseLastReal;
-        float m_switchLastReal;
         float m_updateLastReal;
 
         GaussianSplatting.Runtime.GaussianSplatRenderer m_RevealRenderer;
@@ -101,6 +92,7 @@ namespace PinchDrop
         Texture2D m_PhotoTex;
         Material m_PhotoMat;
         Vector3 m_PhotoBaseScale;
+        Vector3 m_PhotoAuthoredScale;
         Vector3 m_ReleaseVelocity;
         float m_RevealDurationThisTime;
 
@@ -128,6 +120,9 @@ namespace PinchDrop
 
         void Start()
         {
+            if (photoCard) m_PhotoAuthoredScale = photoCard.transform.localScale;
+            if (PlayerPrefs.GetInt(GuidePrefKey, 0) == 0 ||
+                Environment.GetEnvironmentVariable("PINCH_FORCE_GUIDE") == "1") BeginGuide();
             InitSpatialParticles();
             // 设备能力诊断（R262）：UGS 的排序 compute shader 要求 wavebasic/waveballot
             // （SplatUtilities.compute 里 #pragma require wavebasic + waveballot + use_dxc），
@@ -245,6 +240,11 @@ namespace PinchDrop
             // otherwise enters GatherBack UNDER pause, where Update's early-return freezes
             // _phaseT and the pause gate can never resume: permanent deadlock (v14/v15).
             if (m_Input == null || m_Paused) { ReportModelEdge("Enter", "REJECTED_PAUSED_OR_NO_BRIDGE", Phase); return; }
+            if (m_MenuIndex >= 0 || m_Explore || m_ChangingExplore)
+            {
+                ReportModelEdge("Enter", "REJECTED_MENU_OR_EXPLORE", Phase);
+                return;
+            }
             // defensive: only accept enter when the FSM hand is ACTUALLY pinched - guards
             // against stray/direct event invocations driving the FSM from a non-FSM hand
             // (left/right isolation is test-proven: LeftRightHandTests)
@@ -252,6 +252,8 @@ namespace PinchDrop
             var pos = m_Input.FsmHand.Position;
             if (Phase == PinchPhase.ShowPhoto && m_SceneConfigurationReady)
             {
+                m_TutorialPinch = TrackedRight;
+                m_TutorialRelease = false;
                 _anchor = (pos == Vector3.zero ? _anchor : pos) + Vector3.up * (usePalmToStage ? 0f : anchorLift);
                 _anchorValid = true;
                 ReportModelEdge("Enter", "FSM_TRANSITION_ACCEPTED", PinchPhase.Gather);
@@ -278,6 +280,7 @@ namespace PinchDrop
                 return;
             }
             m_ReleaseVelocity = releaseVelocity; // release speed drives the reveal momentum
+            m_TutorialRelease = m_TutorialPinch && TrackedRight;
             ReportModelEdge("Exit", "FSM_TRANSITION_ACCEPTED", PinchPhase.Reveal);
             if (QueueSpatialRelease(m_Input.FsmHand.Position)) return;
             SetPhase(PinchPhase.Reveal);
@@ -338,8 +341,15 @@ namespace PinchDrop
                     // room, not a pinned sprite. ±1 cm bob and ~2° sway; motion stays subtle so
                     // it reads as presence, not wobble.
                     float bob = Mathf.Sin(Time.time * 0.8f);
-                    pos.y += bob * 0.01f;
+                    pos.y += bob * 0.01f - 0.08f;
                     photoCard.transform.position = pos;
+                    if (m_PhotoAuthoredScale.y > 0f)
+                    {
+                        float height = Mathf.Abs(m_PhotoAuthoredScale.y *
+                            (photoCard.transform.parent ? photoCard.transform.parent.lossyScale.y : 1f));
+                        float limit = 2f * photoFollowDistance * Mathf.Tan(7f * Mathf.Deg2Rad);
+                        if (height > 0f) photoCard.transform.localScale = m_PhotoAuthoredScale * Mathf.Min(1f, limit / height);
+                    }
                     // R277：照片卡是 Unity 内置 Quad——单面网格，法线朝 transform.forward 的
                     // *反方向*（Quad 从 -Z 看向 +Z），材质是 Unlit/Texture（无 Cull Off），
                     // 所以只有从背面看才可见。若让 forward 指向相机（LookRotation(dir)，
@@ -430,6 +440,7 @@ namespace PinchDrop
         private void SetPhase(PinchPhase p)
         {
             string departingSpatialScene = m_StageSceneId;
+            m_MenuIndex = -1;
             Phase = p;
             _phaseT = 0f;
             Debug.Log($"[PinchFSM] -> {p}  anchor={_anchor}");
@@ -490,6 +501,12 @@ namespace PinchDrop
             }
             if (p == PinchPhase.ShowPhoto)
             {
+                m_TutorialPinch = m_TutorialRelease = false;
+                if (m_NextAfterFold >= 0)
+                {
+                    ApplySceneIndex(m_NextAfterFold);
+                    m_NextAfterFold = -1;
+                }
                 // M7 (§10): a collapse that actually collected nodes leaves one saveable
                 // record behind (fire-and-forget; never blocks the frame)
                 if (NodesActivated > 0 && m_PrevPhase == PinchPhase.GatherBack)
@@ -499,6 +516,8 @@ namespace PinchDrop
                 NodesActivated = 0;
             }
             m_PrevPhase = p;
+            if (p == PinchPhase.Gather) m_GatherArrived = false;
+            if (p == PinchPhase.Shown) MarkGuideShown();
             if (p == PinchPhase.Reveal && splatScene)
             {
                 if (splatSceneVariants != null && splatSceneVariants.Length > 0)
@@ -508,6 +527,12 @@ namespace PinchDrop
                 splatScene.SetActive(true);
                 m_RevealRenderer = ActiveVariantRenderer();
                 if (PrepareStage()) return;
+                if (GameMode && usePalmToStage && m_HasReleasePose)
+                {
+                    Toast("warn_scene");
+                    SetPhase(PinchPhase.ShowPhoto);
+                    return;
+                }
                 // R280: only relocate the splat root when a real pinch has produced an anchor.
                 // _anchor defaults to Vector3.zero, and the roots are authored at (0, 1.2, -3)
                 // sitting in front of the camera at (0, 1.5, -3); writing the default moves them
@@ -652,14 +677,14 @@ namespace PinchDrop
 
         void Update()
         {
+#if UNITY_EDITOR || UNITY_STANDALONE_WIN
+            ReadDesktopConfirm();
+#endif
             if (m_Paused)
             {
-                HandlePauseEntry();
-                UpdateQuadHud(); // pause overlay must render while frozen
+                UpdateQuadHud();
                 return;
             }
-            HandlePauseEntry();
-            HandleSwitchEntry();
             UpdateQuadHud(); // every frame, before any wait-gate early-returns
 
             // M7: real-time delta for all phase timing (batchmode Time.deltaTime
@@ -789,6 +814,7 @@ namespace PinchDrop
             }
             else if (Phase == PinchPhase.Shown)
             {
+                UpdateExplore(dt);
                 // M7: the anchor tracks the live hand while exploring, so nodes react to real
                 // reach inside the memory (proximity proxy interaction, no collision geometry).
                 if (m_Input != null && m_Input.FsmHand.TrackingValid)
@@ -833,81 +859,10 @@ namespace PinchDrop
         // ScreenCapture path to put this UI into frame evidence. The DEBUG HUD below stays
         // editor-only and PINCH_DEBUG_HUD-gated - the §11 debug/live separation.
 
-        const string GuidePrefKey = "PinchDrop.GuideShown.v1";
-
-        bool GuideShouldShow
-        {
-            get
-            {
-                if (!experienceUI || Phase != PinchPhase.ShowPhoto) return false;
-                if (Environment.GetEnvironmentVariable("PINCH_FORCE_GUIDE") == "1") return true;
-                return PlayerPrefs.GetInt(GuidePrefKey, 0) == 0;
-            }
-        }
-
-        void MarkGuideShown()
-        {
-            // capture evidence (forced guide) must not consume the user's first-run guide
-            if (Environment.GetEnvironmentVariable("PINCH_FORCE_GUIDE") == "1") return;
-            PlayerPrefs.SetInt(GuidePrefKey, 1);
-            PlayerPrefs.Save();
-        }
-
         void Toast(string texName)
         {
             m_UiToast = texName;
             m_UiToastUntil = Time.realtimeSinceStartup + 2f;
-        }
-
-        // §11 pause/return entry for devices without buttons: hold the palm still for
-        // palmHoldPauseSeconds. Edge-triggered (palm must release to re-arm), only in
-        // ShowPhoto/Shown so it cannot freeze a transition midway.
-        void HandlePauseEntry()
-        {
-            if (m_Input == null) return;
-            if (Phase != PinchPhase.ShowPhoto && Phase != PinchPhase.Shown) return;
-            bool palm = m_Input.CurrentRightHint == PinchInputModel.GestureHint.Palm;
-            float now = Time.realtimeSinceStartup;
-            float pdt = m_pauseLastReal > 0f ? Mathf.Min(now - m_pauseLastReal, 0.25f) : 0.016f;
-            m_pauseLastReal = now;
-            if (!palm)
-            {
-                m_PalmHoldT = 0f;
-                m_PalmLatched = false;
-                return;
-            }
-            if (m_PalmLatched) return;
-            m_PalmHoldT += pdt;
-            if (m_PalmHoldT >= palmHoldPauseSeconds)
-            {
-                m_Paused = !m_Paused;
-                m_PalmLatched = true;
-                Toast(m_Paused ? "pause" : "toast_resume");
-                Debug.Log($"[PinchFSM] pause entry: {(m_Paused ? "PAUSED" : "resumed")} (palm hold)");
-            }
-        }
-
-        // §11 memory-switch entry: hold Grip for gripHoldSwitchSeconds -> next memory.
-        void HandleSwitchEntry()
-        {
-            if (m_Input == null) return;
-            if (Phase != PinchPhase.ShowPhoto && Phase != PinchPhase.Shown) return;
-            bool grip = m_Input.CurrentRightHint == PinchInputModel.GestureHint.Grip;
-            float now = Time.realtimeSinceStartup;
-            if (!grip)
-            {
-                m_GripHoldT = 0f;
-                m_switchLastReal = now;
-                return;
-            }
-            m_GripHoldT += m_switchLastReal > 0f ? Mathf.Min(now - m_switchLastReal, 0.25f) : 0.016f;
-            m_switchLastReal = now;
-            if (m_GripHoldT >= gripHoldSwitchSeconds)
-            {
-                m_GripHoldT = 0f;
-                int len = splatSceneVariants != null && splatSceneVariants.Length > 0 ? splatSceneVariants.Length : 1;
-                ApplySceneIndex((sceneIndex + 1) % len);
-            }
         }
 
         // M7 (§11): the experience UI renders through QuadHud (alpha-textured quads parented
@@ -922,42 +877,28 @@ namespace PinchDrop
 
         void UpdateQuadHud()
         {
-            if (!experienceUI) return;
+            if (!experienceUI || !GameMode) return;
             if (QuadHud.Instance == null)
             {
                 if (Camera.main != null) QuadHud.AttachTo(Camera.main);
                 return;
             }
-            string tip;
-            switch (Phase)
-            {
-                case PinchPhase.ShowPhoto: tip = "tip_pickup"; break;
-                case PinchPhase.Gather: tip = "tip_open"; break;
-                case PinchPhase.Reveal: tip = "tip_look"; break;
-                case PinchPhase.Shown: tip = "tip_fold"; break;
-                case PinchPhase.GatherBack: tip = "tip_folding"; break;
-                default: tip = "tip_begin"; break;
-            }
-            QuadHud.Instance.SetTip(tip);
-
-            bool guide = GuideShouldShow;
-            QuadHud.Instance.SetGuide("guide", guide);
-            if (guide && Phase == PinchPhase.ShowPhoto && Time.realtimeSinceStartup > 3f) MarkGuideShown();
-
+            string option = CurrentMenuOption;
+            string tip = option ?? (m_Paused ? "pause" : ExperienceTip());
+            var hud = QuadHud.Instance;
+            hud.SetTip(tip);
+            string support = option != null ? "menu_help"
+                : GuideShouldShow && Phase == PinchPhase.ShowPhoto ? (TrackedRight ? "guide_tracked" : "title")
+                : !m_Paused && (Phase == PinchPhase.ShowPhoto || Phase == PinchPhase.Shown) ? "menu_open"
+                : null;
+            hud.SetGuide(support, support != null);
+            hud.SetDemo(GuideShouldShow && option == null && Phase == PinchPhase.ShowPhoto,
+                TrackedRight, Time.unscaledTime);
             bool shown = Phase == PinchPhase.Shown;
-            string mem = string.IsNullOrEmpty(m_MemoryName) ? "waterfall" : m_MemoryName;
-            QuadHud.Instance.SetProgress($"prog_{mem}_{Mathf.Clamp(NodesActivated, 0, 3)}", shown);
-
-            bool lost = m_Input != null && m_Input.FsmHand.EverTracked &&
-                        !m_Input.FsmHand.TrackingValid && m_Input.FsmHand.LostSeconds > trackingLostHintDelay;
-            string warnTex = m_Input != null && m_Input.FsmHand.LostSeconds > m_Input.FsmHand.lostTimeout
-                ? "warn_lost2" : "warn_lost";
-            QuadHud.Instance.SetWarning(warnTex, lost);
-
-            QuadHud.Instance.SetPaused("pause", m_Paused);
-
             bool toastShow = !string.IsNullOrEmpty(m_UiToast) && Time.realtimeSinceStartup < m_UiToastUntil;
-            QuadHud.Instance.SetToast(m_UiToast, toastShow);
+            string mem = PlacementSceneId ?? m_MemoryName;
+            hud.SetProgress($"prog_{mem}_{Mathf.Clamp(NodesActivated, 0, 3)}", shown && !toastShow && option == null);
+            hud.SetToast(m_UiToast, toastShow && option == null);
         }
 
         // Debug HUD: editor-only, PINCH_DEBUG_HUD-gated internals. Never part of normal demos.
@@ -966,9 +907,8 @@ namespace PinchDrop
 #if UNITY_EDITOR
             GUI.color = new Color(1f, 1f, 1f, 0.4f);
             var dbg = new GUIStyle(GUI.skin.label) { fontSize = 16 };
-            string hud = "[P/O gestures, 1-5 scenes, R reset]";
-            if (Environment.GetEnvironmentVariable("PINCH_DEBUG_HUD") == "1")
-                hud += $"  phase={Phase} t={_phaseT:F2} idx={sceneIndex}";
+            if (Environment.GetEnvironmentVariable("PINCH_DEBUG_HUD") != "1") return;
+            string hud = $"phase={Phase} t={_phaseT:F2} idx={sceneIndex}";
             GUI.Label(new Rect(24, Screen.height - 34, 1200, 30), hud, dbg);
 #endif
         }

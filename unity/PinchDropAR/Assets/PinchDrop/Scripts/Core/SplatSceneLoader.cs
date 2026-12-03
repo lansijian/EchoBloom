@@ -158,6 +158,8 @@ namespace PinchDrop
             public float[] assetToUnityRotation;
             public bool flipDepth;
             public float uniformScale, targetDistance, verticalOffset;
+            public float exploreScale, exploreFrontDistance, exploreSideOffset;
+            public string orientationEvidence;
         }
 
         [Serializable]

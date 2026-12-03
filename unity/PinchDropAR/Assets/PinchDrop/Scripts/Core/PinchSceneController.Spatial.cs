@@ -53,6 +53,7 @@ namespace PinchDrop
                 view.transform.InverseTransformPoint(palm).z <= view.nearClipPlane + 0.045f)
             {
                 Debug.LogWarning("[PinchFSM] spatial release cancelled: palm is outside the near-side staging range");
+                Toast("warn_hand_position");
                 SetPhase(PinchPhase.ShowPhoto);
                 return true;
             }
@@ -83,6 +84,8 @@ namespace PinchDrop
             for (int i = 0; i < count; ++i)
             {
                 var particle = m_GatherWorldParticles[i];
+                if (!m_GatherArrived && (particle.position - _anchor).sqrMagnitude < 0.0025f)
+                    m_GatherArrived = true;
                 particle.velocity = SpatialStage.ArrivalVelocity(particle.position, _anchor, particle.remainingLifetime);
                 m_GatherWorldParticles[i] = particle;
             }
@@ -91,6 +94,7 @@ namespace PinchDrop
 
         void RestoreStage()
         {
+            ClearExplore();
             if (m_HasAuthoredPose && splatScene)
             {
                 var root = splatScene.transform;
@@ -126,12 +130,28 @@ namespace PinchDrop
                 "spatial-raw" => SpatialRevealMode.RawAsset,
                 "spatial-calibrated" => SpatialRevealMode.CalibratedAsset,
                 "spatial-front" => SpatialRevealMode.FrontStaging,
-                "spatial-axes" => SpatialRevealMode.FrontStaging,
+                "spatial-axes" or "spatial-orient" => SpatialRevealMode.FrontStaging,
                 "spatial-palm" => SpatialRevealMode.PalmToStage,
                 _ => SpatialRevealMode.SpatialReveal
             };
             return name == "spatial-raw" || name == "spatial-calibrated" || name == "spatial-front" ||
-                   name == "spatial-axes" || name == "spatial-palm" || name == "spatial-reveal";
+                   name == "spatial-axes" || name == "spatial-orient" || name == "spatial-palm" || name == "spatial-reveal";
+        }
+
+        internal void ShowOrientationCandidate(int candidate)
+        {
+            if (!HasStage || DeviceDiagnostics.CurrentMode != "spatial-orient") return;
+            Vector3 axis = candidate == 1 ? Vector3.right : candidate == 2 ? Vector3.up : Vector3.forward;
+            Quaternion correction = candidate >= 1 && candidate <= 3 ? Quaternion.AngleAxis(180f, axis) : Quaternion.identity;
+            Vector3 scale = m_RendererScale;
+            scale.z *= m_Stage.DepthSign * (candidate == 4 ? -1f : 1f);
+            PlacementRenderer.localScale = scale;
+            ApplyStage(m_Stage.Center, m_Stage.Scale, m_Stage.Rotation * correction);
+            GaussianSplatting.Runtime.GaussianSplatRenderer.ForceLegacyEyeFlip = candidate == 5;
+            SplatSceneLoader.TryGetStaging(PlacementSceneId ?? "", out var profile);
+            Debug.Log($"[PinchFSM] orientation candidate={candidate} scene={PlacementSceneId} hash={profile?.assetHash} " +
+                      $"rotation={PlacementRenderer.rotation:F4} det={PlacementRenderer.localToWorldMatrix.determinant:F7} " +
+                      $"authoredConfig={profile?.orientationEvidence}");
         }
 
 #if UNITY_EDITOR
@@ -237,7 +257,9 @@ namespace PinchDrop
             Debug.Log($"[PinchFSM] spatial mode={PlacementMode} scene={PlacementSceneId} hash={profile.assetHash} " +
                       $"palm={m_Stage.Palm:F4} local={m_Stage.LocalCenter:F4} seed={m_Stage.LocalSeed:F4} center={m_Stage.Center:F4} " +
                       $"forward={m_Stage.Forward:F4} scale={m_Stage.Scale:F4} distance={m_Stage.Distance:F3} " +
-                      $"p90={profile.radius:F3} p95={profile.p95:F3} parity={m_Stage.DepthSign} points={PlacementPointCount} renderedCenter={renderer.TransformPoint(m_Stage.LocalCenter):F4}");
+                      $"p90={profile.radius:F3} p95={profile.p95:F3} parity={m_Stage.DepthSign} points={PlacementPointCount} " +
+                      $"assetRotation={m_Stage.Rotation:F4} worldFromAsset={m_Stage.WorldFromAsset.ToString("F4").Replace('\n', ' ')} " +
+                      $"renderedCenter={renderer.TransformPoint(m_Stage.LocalCenter):F4}");
             return true;
         }
 
@@ -287,7 +309,8 @@ namespace PinchDrop
                     Mathf.Abs(delta.y) / profile.extent[1], Mathf.Abs(delta.z) / profile.extent[2]);
                 m_FoldLocal = m_Stage.LocalCenter + delta / ratio;
             }
-            m_FoldRadius = FarthestBound(m_FoldLocal, m_RevealRenderer.m_Asset.boundsMin, m_RevealRenderer.m_Asset.boundsMax) * m_Stage.Scale;
+            m_FoldRadius = FarthestBound(m_FoldLocal, m_RevealRenderer.m_Asset.boundsMin, m_RevealRenderer.m_Asset.boundsMax)
+                * Mathf.Abs(PlacementRenderer.lossyScale.x);
         }
 
         internal void StepSpatialFold(float fraction)
