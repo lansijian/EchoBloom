@@ -7,7 +7,7 @@ namespace PinchDrop
     {
         public bool usePalmToStage = true;
         public SpatialRevealMode PlacementMode { get; private set; } = SpatialRevealMode.SpatialReveal;
-        public string PlacementSceneId => ActiveVariantId();
+        public string PlacementSceneId => m_StageSceneId ?? ActiveVariantId();
         public float PlacementProgress { get; private set; }
         public bool HasStage { get; private set; }
         public SpatialStage Stage => m_Stage;
@@ -29,6 +29,7 @@ namespace PinchDrop
         Vector3 m_FoldPalm;
         bool m_HasAuthoredPose;
         bool m_UseAxisFixture;
+        string m_StageSceneId;
 
         void InitSpatialParticles()
         {
@@ -98,6 +99,7 @@ namespace PinchDrop
                 if (PlacementRenderer) PlacementRenderer.localScale = m_RendererScale;
             }
             m_HasAuthoredPose = m_HasReleasePose = m_ReleaseQueued = HasStage = false;
+            m_StageSceneId = null;
             PlacementProgress = 0f;
         }
 
@@ -159,6 +161,7 @@ namespace PinchDrop
             m_RendererScale = renderer.localScale;
             m_RendererRotation = Quaternion.Inverse(root.rotation) * renderer.rotation;
             m_HasAuthoredPose = true;
+            m_StageSceneId = ActiveVariantId();
             if (PlacementMode == SpatialRevealMode.RawAsset)
             {
                 m_RevealRenderer.ClearRevealEffect();
@@ -166,7 +169,7 @@ namespace PinchDrop
                 SetPhase(PinchPhase.Shown);
                 return true;
             }
-            SplatSceneLoader.TryGetStaging(ActiveVariantId() ?? "", out var profile);
+            SplatSceneLoader.TryGetStaging(PlacementSceneId ?? "", out var profile);
             if (m_UseAxisFixture)
             {
                 var sample = Resources.Load<GaussianSplatting.Runtime.GaussianSplatAsset>("EchoBloomTiny");
@@ -274,6 +277,7 @@ namespace PinchDrop
         void BeginSpatialFold()
         {
             if (!HasStage) return;
+            Debug.Log($"[PinchFSM] spatial fold scene={PlacementSceneId} nextPhoto={ActiveVariantId()}");
             m_FoldPalm = _anchor;
             m_FoldLocal = PlacementRenderer.InverseTransformPoint(_anchor);
             if (SplatSceneLoader.TryGetStaging(PlacementSceneId ?? "", out var profile) && profile.extent?.Length == 3)

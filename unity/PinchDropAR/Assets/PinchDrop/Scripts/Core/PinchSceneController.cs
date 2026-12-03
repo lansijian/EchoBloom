@@ -429,6 +429,7 @@ namespace PinchDrop
 
         private void SetPhase(PinchPhase p)
         {
+            string departingSpatialScene = m_StageSceneId;
             Phase = p;
             _phaseT = 0f;
             Debug.Log($"[PinchFSM] -> {p}  anchor={_anchor}");
@@ -492,7 +493,7 @@ namespace PinchDrop
                 // M7 (§10): a collapse that actually collected nodes leaves one saveable
                 // record behind (fire-and-forget; never blocks the frame)
                 if (NodesActivated > 0 && m_PrevPhase == PinchPhase.GatherBack)
-                    MemoryCollection.SaveRecord(m_MemoryName, NodesActivated,
+                    MemoryCollection.SaveRecord(departingSpatialScene ?? m_MemoryName, NodesActivated,
                         memoryNodes != null ? memoryNodes.Length : NodesActivated);
                 if (memoryNodes != null) foreach (var n in memoryNodes) if (n != null) n.ResetNode();
                 NodesActivated = 0;
